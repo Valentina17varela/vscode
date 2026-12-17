@@ -888,7 +888,7 @@ suite('Sessions list context menus', () => {
 		contextMenuService.delegate!.onHide?.(false);
 	});
 
-	test('double-click edits groups only with appearance customization off and keeps workspace editing', async () => {
+	test('double-click edits groups and workspaces only with appearance customization off', async () => {
 		const workspaceUri = URI.file('/workspace.code-workspace');
 		const session = createTestSession('Session', { workspaceLabel: 'Workspace', workspaceFile: workspaceUri }).session;
 		const harness = createListHarness(disposables, [session], {
@@ -926,9 +926,7 @@ suite('Sessions list context menus', () => {
 			commands.push([...harness.commandService.calls]);
 		}
 		assert.deepStrictEqual({ commands, editors: openEditor.callCount, renames: beginRename.callCount }, {
-			commands: [[
-				{ commandId: EDIT_SESSION_WORKSPACE_COMMAND_ID, args: [workspaceUri, 'sessionsList'] },
-			], [
+			commands: [[], [
 				{ commandId: EDIT_SESSION_GROUP_COMMAND_ID, args: [group.id, 'sessionsList'] },
 				{ commandId: EDIT_SESSION_WORKSPACE_COMMAND_ID, args: [workspaceUri, 'sessionsList'] },
 			]],

@@ -12,6 +12,7 @@ import { ServicesAccessor } from '../../../../../platform/instantiation/common/i
 import { AccessibilityVerbositySettingId } from '../../../accessibility/browser/accessibilityConfiguration.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { AppearanceCustomizationSettings } from '../../../../browser/appearanceCustomization/appearanceCustomizationModel.js';
+import { appearanceEditorSubmitKeyLabel } from '../../../../browser/appearanceCustomization/appearanceEditorWidget.js';
 import { SessionWorkspaceEditorFocusedContext, SessionWorkspaceEditorIsGroupContext } from '../../common/contextkeys.js';
 
 /**
@@ -28,15 +29,19 @@ export class SessionWorkspaceEditorAccessibilityHelp implements IAccessibleViewI
 		const inline = accessor.get(IConfigurationService).getValue(AppearanceCustomizationSettings.ENABLED) === true;
 		const previouslyFocused = getActiveElement();
 		const content = [
-			localize('workspaceEditorHelp.overview', "You are in the Workspace editor. A workspace is a named set of folders that sessions work in, starting in its default folder. Use Tab and Shift+Tab to move between its fields. Until you type a name, a new workspace is named after its default folder."),
-			localize('workspaceEditorHelp.apply', "Nothing is saved until you activate Save, after the fields, for an existing workspace, or Create for a new one. Closing the editor, such as with Cancel or Escape, first asks whether to save unsaved changes."),
+			inline
+				? localize('workspaceEditorHelp.inlineOverview', "You are in the Workspace editor. A workspace is a named set of folders that sessions work in, starting in its default folder. Use Tab and Shift+Tab to move between its fields. A new workspace opens on Add Folder. Its suggested name changes to the first folder's name unless you type a name yourself.")
+				: localize('workspaceEditorHelp.overview', "You are in the Workspace editor. A workspace is a named set of folders that sessions work in, starting in its default folder. Use Tab and Shift+Tab to move between its fields. Until you type a name, a new workspace is named after its default folder."),
+			inline
+				? localize('workspaceEditorHelp.inlineApply', "Press {0} to create or save the workspace. Cancel or Escape discards the draft.", appearanceEditorSubmitKeyLabel)
+				: localize('workspaceEditorHelp.apply', "Nothing is saved until you activate Save, after the fields, for an existing workspace, or Create for a new one. Closing the editor, such as with Cancel or Escape, first asks whether to save unsaved changes."),
 			...inline ? [
-				localize('workspaceEditorHelp.appearance', "For a new workspace, use Shift+Tab from Name to reach Appearance, then Enter or Space to show or hide the color and icon choices. Existing workspaces show those choices after Name. In each preset row, use the arrow keys to select a choice. More Colors and More Icons follow their presets and expand the existing pickers with Enter or Space."),
+				localize('workspaceEditorHelp.inlineAppearance', "Use Shift+Tab from Name to reach Change Icon and Color. Press Enter or Space to show or hide the choices after the folders. In an existing workspace the choices start open. More Icons toggles the searchable icon grid, and More Colors opens the color picker."),
 			] : [
 				localize('workspaceEditorHelp.icon', "The Icon and Color buttons are at the start of the Name field, before the name: use Shift+Tab from Name to reach them, then Enter or Space to open the icon picker or the colors. The Reset to Default action after the icon picker's search field restores the default icon."),
 				localize('workspaceEditorHelp.color', "The colors are a group of options. Use the arrow keys, Home and End to choose a color, then Enter or Escape to close them. After the colors, Choose Custom Color opens the system color picker; Left Arrow moves back to the colors."),
 			],
-			localize('workspaceEditorHelp.folders', "The Folders table lists each folder's name and path; the default folder is announced as such. The first folder is the default, which sessions start in and whose customizations, such as skills and instructions, they use. Use {0} and {1} to move between folders, then Tab to reach the focused folder's actions: Set as Default, which makes the folder the default, and Remove Folder. Use Left and Right Arrow to move between the actions and Enter or Space to run one.", '<keybinding:list.focusUp>', '<keybinding:list.focusDown>'),
+			localize('workspaceEditorHelp.folders', "Sessions start in the folder marked Default and use its customizations, such as skills and instructions. Use {0} and {1} to move between folders, then Tab to reach Make Default or Remove Folder. Press Enter or Space to run the focused action.", '<keybinding:list.focusUp>', '<keybinding:list.focusDown>'),
 			localize('workspaceEditorHelp.close', "Use {0} to close the editor. Focus returns to where it was.", '<keybinding:workbench.action.closeModalEditor>'),
 		];
 		return new AccessibleContentProvider(
@@ -67,9 +72,11 @@ export class SessionGroupEditorAccessibilityHelp implements IAccessibleViewImple
 			inline
 				? localize('groupEditorHelp.inlineOverview', "You are editing a group of sessions. Use Tab and Shift+Tab to move between Name, Color, Icon and the buttons.")
 				: localize('groupEditorHelp.overview', "You are editing a group of sessions. Use Tab and Shift+Tab to move between its fields: Icon, Color and Name."),
-			localize('groupEditorHelp.apply', "Use Save for an existing group or Create for a new one. Closing the editor, such as with Cancel or Escape, first asks whether to save unsaved changes."),
+			inline
+				? localize('groupEditorHelp.inlineApply', "Press {0} to create or save the group. Cancel or Escape discards the draft.", appearanceEditorSubmitKeyLabel)
+				: localize('groupEditorHelp.apply', "Use Save for an existing group or Create for a new one. Closing the editor, such as with Cancel or Escape, first asks whether to save unsaved changes."),
 			...inline ? [
-				localize('groupEditorHelp.inlineChoices', "For a new group, use Shift+Tab from Name to reach Appearance, then Enter or Space to show or hide the choices. Existing groups show the Color and Icon preset rows after Name. Use Left and Right Arrow within each row to select a choice in the draft. More Colors and More Icons follow their presets as separate Tab stops and expand additional choices with Enter or Space. Reset to Default clears both color and icon."),
+				localize('groupEditorHelp.inlineChoices', "Use Shift+Tab from Name to reach Change Icon and Color. Press Enter or Space to show or hide the choices. In an existing group the choices start open. More Icons toggles the searchable icon grid, and More Colors opens the color picker. Reset to Default clears both color and icon."),
 				localize('groupEditorHelp.inlineExpanded', "Press Enter or F2 on the hex color to edit it. Tab reaches the color field: Left and Right change saturation, Up and Down change brightness. The next Tab stop adjusts hue with the arrow keys. In More Icons, search and move through icons to select one, or enter one emoji to use it immediately."),
 			] : [
 				localize('groupEditorHelp.icon', "The Icon and Color buttons are at the start of the Name field, before the name: use Shift+Tab from Name to reach them, then Enter or Space to open the icon picker or the colors. The Reset to Default action after the icon picker's search field restores the default icon."),

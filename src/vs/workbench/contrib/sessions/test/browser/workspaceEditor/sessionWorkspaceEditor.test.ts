@@ -51,6 +51,7 @@ import { ISessionGroup, ISessionGroupsService } from '../../../browser/sessionGr
 import { IRecentSessionWorkspace, ISessionWorkspacesService, ISessionWorkspaceUpdate, SessionWorkspaceError } from '../../../../../services/sessions/common/sessionWorkspaces.js';
 import { TestSessionWorkspacesService } from '../testSessionWorkspacesService.js';
 import { findWorkspaceWithSameFolders, SessionWorkspaceDraftModel } from '../../../browser/workspaceEditor/sessionWorkspaceDraft.js';
+import { DEFAULT_WORKSPACE_COLORS, DEFAULT_WORKSPACE_ICONS, getDefaultWorkspaceAppearance, getDefaultWorkspaceNames } from '../../../browser/workspaceEditor/sessionWorkspaceDefaults.js';
 import { SessionWorkspaceEditor, SessionWorkspaceEditorWidget } from '../../../browser/workspaceEditor/sessionWorkspaceEditor.js';
 import { SessionGroupEditorAccessibilityHelp } from '../../../browser/workspaceEditor/sessionWorkspaceEditorAccessibilityHelp.js';
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
@@ -60,7 +61,7 @@ import { CloseAllEditorsAction } from '../../../../../browser/parts/editor/edito
 import '../../../browser/workspaceEditor/sessionWorkspaceEditor.contribution.js';
 import { INewSessionWorkspaceOptions, NEW_SESSION_GROUP_COMMAND_ID, NEW_SESSION_WORKSPACE_COMMAND_ID, OPEN_SESSION_WORKSPACE_IN_EDITOR_COMMAND_ID, REMOVE_SESSION_WORKSPACE_COMMAND_ID, SessionWorkspaceEditorAvailableContext } from '../../../browser/workspaceEditor/sessionWorkspaceEditorCommands.js';
 import { SessionWorkspaceEditorInput, SessionWorkspaceEditorTarget } from '../../../browser/workspaceEditor/sessionWorkspaceEditorInput.js';
-import { isWindows } from '../../../../../../base/common/platform.js';
+import { isMacintosh, isWindows } from '../../../../../../base/common/platform.js';
 import { EditorWindowSessionsContext, ISessionsViewLocator, SessionsView } from '../../../browser/views/sessionsView.js';
 import { SessionsList } from '../../../browser/views/sessionsList.js';
 import { IViewsService } from '../../../../../services/views/common/viewsService.js';
@@ -374,15 +375,12 @@ suite('SessionWorkspaceEditor', () => {
 		assert.deepStrictEqual(dialogs.map(options => typeof options.openLabel === 'string' ? options.openLabel : options.openLabel?.withoutMnemonic), ['Select']);
 	});
 
-	test('a new workspace\'s empty Name says it is named after its first folder until the user types a name, Add Folder follows the folders, and the Folders field always says what the default folder is for, a sentence on each line', async () => {
+	test('a new workspace\'s name follows its first folder until the user types a name, and Add Folder follows the table', async () => {
 		const run = async (target: SessionWorkspaceEditorTarget, picked: URI[], typed: string[] = []) => {
 			const { container, widget, addFolder, typeName } = createWidget(target, picked);
 			const input = container.querySelector<HTMLInputElement>('.monaco-inputbox input')!;
 			const table = container.querySelector('.session-workspace-editor-folders-table')!;
-			const view = () => {
-				const description = container.querySelector<HTMLElement>('.session-workspace-editor-description')!;
-				return { name: input.value, placeholder: input.placeholder, description: description.hidden ? undefined : Array.from(description.children, line => line.textContent) };
-			};
+			const view = () => ({ name: input.value, placeholder: input.placeholder });
 			const before = view();
 			typed.forEach(typeName);
 			addFolder();
@@ -390,10 +388,6 @@ suite('SessionWorkspaceEditor', () => {
 			const addFolderAfterFolders = !!(table.compareDocumentPosition(container.querySelector('.session-workspace-editor-add-folder')!) & Node.DOCUMENT_POSITION_FOLLOWING);
 			return { before, after: view(), addFolderAfterFolders };
 		};
-		const defaultFolder = [
-			'Sessions start in the default folder and use its customizations.',
-			'The first folder is the default. Use Set as Default to change it.',
-		];
 
 		assert.deepStrictEqual({
 			// From no folder to one
@@ -404,18 +398,18 @@ suite('SessionWorkspaceEditor', () => {
 			existing: await run({ kind: 'edit', workspace: agents }, []),
 		}, {
 			oneFolder: {
-				before: { name: '', placeholder: 'Named after the first folder you add', description: defaultFolder },
-				after: { name: 'vscode', placeholder: 'Named after the first folder you add', description: defaultFolder },
+				before: { name: '', placeholder: 'Named after the first folder you add' },
+				after: { name: 'vscode', placeholder: 'Named after the first folder you add' },
 				addFolderAfterFolders: true,
 			},
 			typedAndCleared: {
-				before: { name: '', placeholder: 'Named after the first folder you add', description: defaultFolder },
-				after: { name: '', placeholder: 'Workspace name', description: defaultFolder },
+				before: { name: '', placeholder: 'Named after the first folder you add' },
+				after: { name: '', placeholder: 'Workspace name' },
 				addFolderAfterFolders: true,
 			},
 			existing: {
-				before: { name: 'Agents', placeholder: 'Workspace name', description: defaultFolder },
-				after: { name: 'Agents', placeholder: 'Workspace name', description: defaultFolder },
+				before: { name: 'Agents', placeholder: 'Workspace name' },
+				after: { name: 'Agents', placeholder: 'Workspace name' },
 				addFolderAfterFolders: true,
 			},
 		});
@@ -443,16 +437,25 @@ suite('SessionWorkspaceEditor', () => {
 	});
 
 	test('an existing workspace saves the changes the user made only on Save, a custom color once picked; removing its last folder disables Save, as it disables Create', async () => {
-		const { container, widget, calls, state, save, button, addFolder } = createWidget({ kind: 'edit', workspace: agents }, [vscode]);
+		const { container, widget, calls, state, save, button, addFolder, hover } = createWidget({ kind: 'edit', workspace: agents }, [vscode]);
 		let closes = 0;
 		disposables.add(widget.onDidRequestClose(() => closes++));
 		const initial = state();
-		const action = (label: string) => Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folder-actions .action-label')).find(candidate => candidate.getAttribute('aria-label') === label)!;
+		const action = (label: string) => Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folders-table .action-label')).find(candidate => candidate.getAttribute('aria-label') === label)!;
 		const submit = () => ({ save: `${button('Save').textContent}${button('Save').classList.contains('disabled') ? ' (disabled)' : ''}`, reason: container.querySelector('.session-workspace-editor-submit-reason')?.textContent });
 
-		action('Set as Default').click();
+		const makeDefault = action('Make Default');
+		const initialDefaultTag = container.querySelector<HTMLElement>('.session-workspace-editor-default-tag:not([hidden])')!;
+		const makeDefaultPlacement = {
+			inNameColumn: !!makeDefault.closest('.session-workspace-editor-name'),
+			alignedWithBadge: makeDefault.getBoundingClientRect().right === initialDefaultTag.getBoundingClientRect().right,
+		};
+		makeDefault.click();
 		await widget.flush();
 		const defaultSet = state();
+		const defaultTag = container.querySelector<HTMLElement>('.session-workspace-editor-default-tag:not([hidden])')!;
+		const defaultHover = hover(defaultTag);
+		const defaultHasMakeDefault = !!defaultTag.closest('.monaco-list-row')?.querySelector('[aria-label="Make Default"]');
 		pickColor(container, 'Blue');
 		await widget.flush();
 		// Moving through the system's color panel previews; only the color picked is the workspace's
@@ -462,7 +465,7 @@ suite('SessionWorkspaceEditor', () => {
 			colorInput.dispatchEvent(new Event(type));
 		}
 		await widget.flush();
-		action('Remove Folder').click();
+		defaultTag.closest('.monaco-list-row')!.querySelector<HTMLElement>('[aria-label="Remove Folder"]')!.click();
 		await widget.flush();
 		const lastRemove = Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folder-actions .action-label')).at(-1)!;
 		const lastFolder = { ...state(), remove: `${lastRemove.getAttribute('aria-label')}${lastRemove.classList.contains('disabled') ? ' (disabled)' : ''}` };
@@ -478,13 +481,16 @@ suite('SessionWorkspaceEditor', () => {
 		await save();
 
 		assert.deepStrictEqual({
-			initial, defaultSet, lastFolder, noFolder, closesWithoutFolder,
+			initial, makeDefaultPlacement, defaultSet, defaultHover, defaultHasMakeDefault, lastFolder, noFolder, closesWithoutFolder,
 			// Sorted, as Windows puts Save first
 			buttons: Array.from(container.querySelectorAll('.session-workspace-editor-footer .monaco-button'), candidate => candidate.textContent).sort(),
 			callsBeforeSave, calls, closes,
 		}, {
 			initial: { folders: [`${home}/work/vscode (default)`, `${home}/work/vscode-docs`] },
-			defaultSet: { folders: [`${home}/work/vscode-docs (default)`, `${home}/work/vscode`] },
+			makeDefaultPlacement: { inNameColumn: true, alignedWithBadge: true },
+			defaultSet: { folders: [`${home}/work/vscode`, `${home}/work/vscode-docs (default)`] },
+			defaultHover: 'Sessions start in the default folder and use its customizations.',
+			defaultHasMakeDefault: false,
 			lastFolder: { folders: [`${home}/work/vscode (default)`], remove: 'Remove Folder' },
 			noFolder: { folders: [], save: 'Save (disabled)', reason: 'Add a folder: a workspace needs at least one.' },
 			closesWithoutFolder: 0,
@@ -688,11 +694,12 @@ suite('SessionWorkspaceEditor', () => {
 		});
 	});
 
-	test('inline group fields have a consistent section rhythm and one trailing action cluster', () => {
+	test('inline group fields keep each preset row to one compact line and one trailing action cluster', () => {
 		const { container, button } = createWidget({ kind: 'group', group: { id: 'release', name: 'Release', createdAt: 1 } }, [], undefined, undefined, undefined, true);
 		for (const size of [4, 8, 12, 16, 28]) {
 			container.style.setProperty(`--vscode-spacing-size${size * 10}`, `${size}px`);
 		}
+		container.querySelector<HTMLButtonElement>('.appearance-icon-presets .appearance-more')!.click();
 		const bounds = (selector: string) => container.querySelector(selector)!.getBoundingClientRect();
 		const name = bounds('.appearance-editor-name-field');
 		const colorHeader = bounds('.appearance-swatches .appearance-row-header');
@@ -704,10 +711,10 @@ suite('SessionWorkspaceEditor', () => {
 		assert.deepStrictEqual({
 			sectionGaps: [colorHeader.top - name.bottom, iconHeader.top - colors.bottom, reset.top - icons.bottom],
 			actionGap: nextAction.left - reset.right,
-		}, { sectionGaps: [12, 12, 16], actionGap: 8 });
+		}, { sectionGaps: [12, 4, 28], actionGap: 8 });
 	});
 
-	test('creation reveals the shared appearance form only from the Name prefix and keeps its draft when collapsed', () => {
+	test('creation shows the name as a title, reveals the shared appearance form only from its avatar, and keeps its draft when collapsed', () => {
 		const targets: SessionWorkspaceEditorTarget[] = [{ kind: 'new' }, { kind: 'newGroup' }, { kind: 'newGroup', parentId: 'parent' }];
 		const results = targets.map(target => {
 			const { container, widget, calls } = createWidget(target, [], undefined, undefined, undefined, true);
@@ -720,16 +727,22 @@ suite('SessionWorkspaceEditor', () => {
 			container.style.setProperty('--vscode-descriptionForeground', '#6789ab');
 			container.style.setProperty('--vscode-menu-foreground', '#123456');
 			const choices = container.querySelector<HTMLElement>('.appearance-editor-choices')!;
-			const prefix = container.querySelector<HTMLElement>('.appearance-editor-disclosure')!;
+			const prefix = container.querySelector<HTMLButtonElement>('.appearance-editor-avatar')!;
 			const name = container.querySelector<HTMLInputElement>('.appearance-editor-name-field input')!;
+			const nameBox = name.closest('.monaco-inputbox')!;
 			const prefixLayout = () => {
-				const style = mainWindow.getComputedStyle(prefix);
-				return { glyphs: prefix.childElementCount, margin: style.marginInlineStart, borders: [style.borderTopWidth, style.borderInlineEndWidth, style.borderBottomWidth, style.borderInlineStartWidth], width: prefix.getBoundingClientRect().width };
+				const avatar = prefix.getBoundingClientRect();
+				const field = nameBox.getBoundingClientRect();
+				return { glyphs: prefix.childElementCount, beforeName: prefix.nextElementSibling === nameBox, width: avatar.width, aligned: avatar.top === field.top && avatar.bottom === field.bottom };
 			};
 			const before = prefixLayout();
-			const initial = { name: name.value, hidden: choices.hidden, dirty: widget.hasUnsavedChanges, width: widget.contentWidth };
-			prefix.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
-			const opened = { hidden: choices.hidden, role: prefix.getAttribute('role'), expanded: prefix.getAttribute('aria-expanded'), checked: prefix.getAttribute('aria-checked'), controlled: prefix.getAttribute('aria-controls') === choices.firstElementChild!.id };
+			// A new workspace's name is one of the default project names, at random
+			const initial = {
+				name: target.kind === 'new' && getDefaultWorkspaceNames().includes(name.value) ? 'a default name' : name.value, hidden: choices.hidden, dirty: widget.hasUnsavedChanges, width: widget.contentWidth,
+				title: !!container.querySelector('.appearance-editor-name.title') && !container.querySelector('.appearance-editor-name > .appearance-editor-label'),
+			};
+			prefix.click();
+			const opened = { hidden: choices.hidden, role: prefix.getAttribute('role'), expanded: prefix.getAttribute('aria-expanded'), checked: prefix.getAttribute('aria-checked'), controlled: prefix.getAttribute('aria-controls') === choices.querySelector('.appearance-panel')!.id };
 			const after = prefixLayout();
 			const defaultColor = container.querySelector<HTMLElement>('.appearance-swatch[aria-label="Default"] .appearance-swatch-ink')!;
 			const defaultColorPaint = mainWindow.getComputedStyle(defaultColor).backgroundColor;
@@ -739,13 +752,14 @@ suite('SessionWorkspaceEditor', () => {
 			const collapsed = { hidden: choices.hidden, role: prefix.getAttribute('role'), checked: prefix.getAttribute('aria-checked'), keptGlyph: prefix.firstElementChild === glyph, matchingColor: !!name.style.color && glyph.style.color === name.style.color };
 			prefix.click();
 			const keptColor = container.querySelector('.appearance-swatches [aria-checked="true"]')?.getAttribute('aria-label');
+			container.querySelector<HTMLButtonElement>('.appearance-icon-presets .appearance-more')!.click();
 			const rows = ['.appearance-swatches', '.appearance-icon-presets'].map(selector => {
 				const row = container.querySelector(selector)!;
 				return {
 					defaultFirst: row.querySelector('.appearance-preset-group')!.firstElementChild!.getAttribute('aria-label'),
 					count: row.querySelectorAll('[role="radio"]:not([hidden])').length,
 					last: row.querySelector('.appearance-row-choices')!.lastElementChild!.getAttribute('aria-label'),
-					headingHasMore: !!row.querySelector('.appearance-row-header .appearance-more'),
+					labeled: !!row.querySelector('.appearance-row-label'),
 				};
 			});
 			container.querySelector<HTMLElement>('.appearance-icon-preset[aria-label="beaker"]')!.click();
@@ -757,34 +771,37 @@ suite('SessionWorkspaceEditor', () => {
 			};
 			return { initial, opened, collapsed, before, after, keptColor, defaultColorPaint, rows, reset, calls };
 		});
-		const prefix = { glyphs: 1, margin: '0px', borders: ['0px', '1px', '0px', '0px'], width: 25 };
+		const prefix = { glyphs: 1, beforeName: true, width: 32, aligned: true };
 		const common = {
-			opened: { hidden: false, role: 'button', expanded: 'true', checked: null, controlled: true }, collapsed: { hidden: true, role: 'button', checked: null, keptGlyph: true, matchingColor: true }, before: prefix, after: prefix, keptColor: 'Blue', defaultColorPaint: 'rgb(103, 137, 171)',
+			opened: { hidden: false, role: null, expanded: 'true', checked: null, controlled: true }, collapsed: { hidden: true, role: null, checked: null, keptGlyph: true, matchingColor: true }, before: prefix, after: prefix, keptColor: 'Blue', defaultColorPaint: 'rgb(103, 137, 171)',
 			rows: [
-				{ defaultFirst: 'Default', count: 9, last: 'More Colors', headingHasMore: false },
-				{ defaultFirst: 'Default', count: 11, last: 'More Icons', headingHasMore: false },
+				{ defaultFirst: 'Default', count: 9, last: 'More Colors', labeled: true },
+				{ defaultFirst: 'Default', count: 13, last: 'More Icons', labeled: true },
 			],
 			reset: { dirty: false, checked: ['Default', 'Default'] },
 			calls: [],
 		};
 		assert.deepStrictEqual(results, [
-			{ initial: { name: 'New Workspace', hidden: true, dirty: false, width: 480 }, ...common },
-			{ initial: { name: 'Custom Group 01', hidden: true, dirty: false, width: 480 }, ...common },
-			{ initial: { name: 'Custom Group 01', hidden: true, dirty: false, width: 480 }, ...common },
+			// The defaults of a new workspace's icon and color are its own, which choosing Default changes
+			{ initial: { name: 'a default name', hidden: true, dirty: false, width: 480, title: true }, ...common, reset: { ...common.reset, dirty: true } },
+			{ initial: { name: 'Custom Group 01', hidden: true, dirty: false, width: 480, title: true }, ...common },
+			{ initial: { name: 'Custom Group 01', hidden: true, dirty: false, width: 480, title: true }, ...common },
 		]);
 	});
 
-	test('a new workspace reuses the rich pickers and retains automatic folder naming and folder requirements', async () => {
+	test('a new workspace reuses the rich pickers, gives its random name, with a rename cue, way to its first folder\'s, and requires a name and a folder', async () => {
 		const { container, widget, addFolder, button, typeName, calls, state } = createWidget({ kind: 'new' }, [vscode, docs], undefined, undefined, undefined, true);
 		const initiallyDisabled = button('Create').getAttribute('aria-disabled');
+		const name = container.querySelector<HTMLInputElement>('.appearance-editor-name-field input')!;
+		const renameCue = !!container.querySelector('.appearance-editor-name.title .appearance-editor-rename.codicon-edit[aria-hidden="true"]');
+		const randomName = getDefaultWorkspaceNames().includes(name.value);
 		addFolder();
 		await timeout(0);
-		const name = container.querySelector<HTMLInputElement>('.appearance-editor-name-field input')!;
-		const automaticName = name.value;
+		const followedFolder = name.value;
 		typeName('');
 		const clearedDisabled = button('Create').getAttribute('aria-disabled');
-		typeName(automaticName);
-		container.querySelector<HTMLElement>('.appearance-editor-disclosure')!.click();
+		typeName('vscode');
+		container.querySelector<HTMLElement>('.appearance-editor-avatar')!.click();
 		container.querySelector<HTMLElement>('.appearance-swatches .appearance-more')!.click();
 		container.querySelector('.appearance-hex-header')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
 		const hex = container.querySelector<HTMLInputElement>('.appearance-hex-input')!;
@@ -799,14 +816,143 @@ suite('SessionWorkspaceEditor', () => {
 		search.value = '\u{1F680}';
 		search.dispatchEvent(new Event('input'));
 		const beforeSave = [...calls];
-		button('Create').click();
+		search.focus();
+		search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true, metaKey: isMacintosh, ctrlKey: !isMacintosh }));
 		await widget.flush();
-		assert.deepStrictEqual({ initiallyDisabled, automaticName, clearedDisabled, defaultIconFocused, folders: state().folders, beforeSave, calls }, {
-			initiallyDisabled: 'true', automaticName: 'vscode', clearedDisabled: 'true',
+		assert.deepStrictEqual({ initiallyDisabled, renameCue, randomName, followedFolder, clearedDisabled, defaultIconFocused, folders: state().folders, beforeSave, calls }, {
+			initiallyDisabled: 'true', renameCue: true, randomName: true, followedFolder: 'vscode', clearedDisabled: 'true',
 			defaultIconFocused: true,
 			folders: [`${home}/work/vscode (default)`, `${home}/work/vscode-docs`], beforeSave: [],
 			calls: ['create {"name":"vscode","folders":["/work/vscode","/work/vscode-docs"],"icon":"\u{1F680}","color":"#123456"}'],
 		});
+	});
+
+	test('a new workspace opens on Add Folder with a curated name, icon and color, and shows its appearance choices after its folders', async () => {
+		const { container, widget, addFolder, button, calls } = createWidget({ kind: 'new' }, [vscode], undefined, undefined, undefined, true);
+		widget.focus();
+		const addFolderLabel = container.querySelector('.session-workspace-editor-add-folder .action-label');
+		const focusedAddFolder = mainWindow.document.activeElement === addFolderLabel;
+		const dirty = widget.hasUnsavedChanges;
+		// The folder section has no heading or description, and its columns appear with the first folder.
+		const shown = (selector: string) => !!container.querySelector<HTMLElement>(selector)?.getClientRects().length;
+		const emptyFolders = () => ({
+			heading: shown('.session-workspace-editor-row:has(.session-workspace-editor-add-folder) > .session-workspace-editor-row-header'),
+			columns: shown('.session-workspace-editor-folders-table .monaco-table-th'),
+			description: shown('.session-workspace-editor-row:not([hidden]) > .session-workspace-editor-description'),
+			required: shown('.session-workspace-editor-required'),
+		});
+		const beforeFolders = emptyFolders();
+		const choices = container.querySelector<HTMLElement>('.appearance-editor-choices')!;
+		const placement = () => ({
+			hidden: choices.hidden,
+			afterFolders: !!choices.previousElementSibling?.querySelector('.session-workspace-editor-folders-table'),
+			// The choices need no heading of their own: the avatar that opens them says what they change
+			heading: !!choices.querySelector('.appearance-editor-label'),
+		});
+		const collapsed = placement();
+		container.querySelector<HTMLElement>('.appearance-editor-avatar')!.click();
+		const opened = placement();
+		addFolder();
+		await timeout(0);
+		const withFolder = emptyFolders();
+		button('Create').click();
+		await widget.flush();
+		const created = JSON.parse(calls[0].replace(/^create /, ''));
+		assert.deepStrictEqual({
+			focusedAddFolder, dirty, collapsed, opened, beforeFolders, withFolder,
+			created: { name: created.name, icon: DEFAULT_WORKSPACE_ICONS.includes(created.icon), color: DEFAULT_WORKSPACE_COLORS.includes(created.color), folders: created.folders },
+		}, {
+			focusedAddFolder: true, dirty: false,
+			beforeFolders: { heading: false, columns: false, description: false, required: false },
+			withFolder: { heading: false, columns: true, description: false, required: false },
+			collapsed: { hidden: true, afterFolders: true, heading: false },
+			opened: { hidden: false, afterFolders: true, heading: false },
+			created: { name: 'vscode', icon: true, color: true, folders: ['/work/vscode'] },
+		});
+	});
+
+	test('the avatar opens the full icon picker, and the More controls collapse it without closing appearance', () => {
+		const { container } = createWidget({ kind: 'new' }, [], undefined, undefined, undefined, true);
+		const avatar = container.querySelector<HTMLButtonElement>('.appearance-editor-avatar')!;
+		const moreIcons = container.querySelector<HTMLButtonElement>('.appearance-icon-presets .appearance-more')!;
+		const moreColors = container.querySelector<HTMLButtonElement>('.appearance-swatches .appearance-more')!;
+		const state = () => [avatar, moreIcons, moreColors].map(button => button.getAttribute('aria-expanded'));
+		avatar.click();
+		const opened = state();
+		moreIcons.click();
+		const collapsed = state();
+		moreIcons.click();
+		const reopened = state();
+		moreColors.click();
+		assert.deepStrictEqual([opened, collapsed, reopened, state()], [
+			['true', 'true', 'false'],
+			['true', 'false', 'false'],
+			['true', 'true', 'false'],
+			['true', 'false', 'true'],
+		]);
+	});
+
+	test('existing workspaces and groups open with the avatar, editable title and full icon picker', () => {
+		const targets: SessionWorkspaceEditorTarget[] = [
+			{ kind: 'edit', workspace: agents },
+			{ kind: 'group', group: { id: 'release', name: 'Release', createdAt: 1 } },
+		];
+		assert.deepStrictEqual(targets.map(target => {
+			const { container, widget } = createWidget(target, [], undefined, undefined, undefined, true);
+			widget.focus();
+			const table = container.querySelector('.session-workspace-editor-folders-table')!;
+			const choices = container.querySelector('.appearance-editor-choices')!;
+			return {
+				avatarExpanded: container.querySelector('.appearance-editor-name.title > .appearance-editor-avatar')?.getAttribute('aria-expanded'),
+				focusedName: mainWindow.document.activeElement === container.querySelector('.appearance-editor-name.title input'),
+				iconSearchVisible: !!container.querySelector('.appearance-icon-search input')?.getClientRects().length,
+				foldersVisible: !!table.getClientRects().length,
+				choicesAfterFolders: !!choices.previousElementSibling?.contains(table),
+				folderHeadingVisible: !!table.previousElementSibling?.getClientRects().length,
+			};
+		}), [
+			{ avatarExpanded: 'true', focusedName: true, iconSearchVisible: true, foldersVisible: true, choicesAfterFolders: true, folderHeadingVisible: false },
+			{ avatarExpanded: 'true', focusedName: true, iconSearchVisible: true, foldersVisible: false, choicesAfterFolders: true, folderHeadingVisible: false },
+		]);
+	});
+
+	test('the default workspace appearance picks from curated pools, and a name no other workspace has, numbered once all are taken', () => {
+		const first = () => 0;
+		const last = () => 0.9999;
+		const names = getDefaultWorkspaceNames();
+		assert.deepStrictEqual({
+			first: getDefaultWorkspaceAppearance([], undefined, first),
+			last: getDefaultWorkspaceAppearance([], undefined, last),
+			skipsTaken: getDefaultWorkspaceAppearance([' bright project '], undefined, first).name,
+			numbered: getDefaultWorkspaceAppearance([...names, 'Bright Project 2'], undefined, first).name,
+			nameCount: new Set(names).size,
+		}, {
+			first: { name: 'Bright Project', icon: 'rocket', color: 'terminal.ansiBrightRed' },
+			last: { name: 'Open Study', icon: 'book', color: 'terminal.ansiWhite' },
+			skipsTaken: 'Bright Exploration',
+			numbered: 'Bright Project 3',
+			nameCount: 256,
+		});
+	});
+
+	test('successive workspace suggestions change the name, the icon and the color family even with identical rolls, with grays, black and white as one family', () => {
+		const first = getDefaultWorkspaceAppearance([], undefined, () => 0);
+		const neutral = (color: string) => /ansi(Bright)?(Black|White)$/.test(color);
+		const afterGray = Array.from({ length: 16 }, (_, index) => getDefaultWorkspaceAppearance([], { ...first, color: 'terminal.ansiBrightBlack' }, () => (index + 0.5) / 16).color);
+		assert.deepStrictEqual({
+			next: getDefaultWorkspaceAppearance([], first, () => 0),
+			neutralAfterGray: afterGray.some(neutral),
+			redAfterRed: Array.from({ length: 16 }, (_, index) => getDefaultWorkspaceAppearance([], first, () => (index + 0.5) / 16).color).some(color => /ansi(Bright)?Red$/.test(color)),
+		}, {
+			next: { name: 'Bright Exploration', icon: 'beaker', color: 'terminal.ansiBrightYellow' },
+			neutralAfterGray: false,
+			redAfterRed: false,
+		});
+	});
+
+	test('all sixteen theme colors are reachable as random workspace defaults', () => {
+		const colors = Array.from({ length: 16 }, (_, index) => getDefaultWorkspaceAppearance([], undefined, () => (index + 0.5) / 16).color);
+		assert.strictEqual(new Set(colors).size, 16);
 	});
 
 	test('appearance names are optional when creating a workspace or group, but required when editing a workspace', () => {
@@ -831,7 +977,8 @@ suite('SessionWorkspaceEditor', () => {
 	});
 
 	test('the empty folders table skips focus and the populated table focuses its first row on entry', async () => {
-		const { container, widget, addFolder, state } = createWidget({ kind: 'new' }, [vscode], undefined, undefined, undefined, true);
+		// Without the shared appearance form, where a new workspace opens on its name and the empty table keeps its row
+		const { container, widget, addFolder, state } = createWidget({ kind: 'new' }, [vscode]);
 		container.style.position = 'fixed';
 		container.style.top = '0';
 		container.style.width = `${widget.contentWidth}px`;
@@ -871,6 +1018,37 @@ suite('SessionWorkspaceEditor', () => {
 			onAddFolder: { ...before, headerTop: 0 },
 			withOneFolder: { ...before, headerTop: 0 },
 			folders: [`${home}/work/vscode (default)`],
+		});
+	});
+
+	test('a colored avatar uses a faint translucent tint of its color in light and dark themes, also hovered or open, without fading its icon', () => {
+		const { container } = createWidget({ kind: 'newGroup' }, [], undefined, undefined, undefined, true);
+		container.classList.add('monaco-workbench', 'vs');
+		container.style.setProperty('--vscode-terminal-ansiBrightBlue', '#123456');
+		container.style.setProperty('--vscode-toolbar-hoverBackground', '#cccccc');
+		const avatar = container.querySelector<HTMLButtonElement>('.appearance-editor-avatar')!;
+		const canvas = mainWindow.document.createElement('canvas');
+		const context = canvas.getContext('2d', { willReadFrequently: true })!;
+		const backgroundAlpha = () => {
+			context.clearRect(0, 0, 1, 1);
+			context.fillStyle = mainWindow.getComputedStyle(avatar).backgroundColor;
+			context.fillRect(0, 0, 1, 1);
+			return context.getImageData(0, 0, 1, 1).data[3];
+		};
+		const neutral = backgroundAlpha();
+		avatar.click();
+		container.querySelector<HTMLButtonElement>('.appearance-swatch[aria-label="Blue"]')!.click();
+		const expanded = backgroundAlpha();
+		avatar.click();
+		const resting = backgroundAlpha();
+		const icon = mainWindow.getComputedStyle(avatar.querySelector('.codicon')!).color;
+		container.classList.replace('vs', 'vs-dark');
+		const dark = backgroundAlpha();
+		avatar.click();
+		const darkExpanded = backgroundAlpha();
+		container.classList.replace('vs-dark', 'hc-light');
+		assert.deepStrictEqual({ neutral, resting, expanded, dark, darkExpanded, icon, highContrast: backgroundAlpha() }, {
+			neutral: 209, resting: 31, expanded: 41, dark: 31, darkExpanded: 41, icon: 'rgb(18, 52, 86)', highContrast: 0,
 		});
 	});
 
@@ -939,7 +1117,7 @@ suite('SessionWorkspaceEditor', () => {
 			configuration.onDidChangeConfigurationEmitter.fire(upcastPartial<IConfigurationChangeEvent>({
 				affectsConfiguration: key => key === AppearanceCustomizationSettings.ENABLED,
 			}));
-			const appearance = container.querySelector<HTMLElement>('.session-workspace-editor-appearance')!;
+			const appearance = container.querySelector<HTMLElement>('.appearance-editor-choices')!;
 			const iconButton = container.querySelector<HTMLElement>('.session-workspace-editor-icon')!;
 			const layout = {
 				inline: !appearance.hidden && !!appearance.querySelector('.appearance-panel.embedded[role="group"]'),
@@ -952,6 +1130,7 @@ suite('SessionWorkspaceEditor', () => {
 				button('Reset to Default').click();
 			} else if (pick === 'presets') {
 				choose('appearance-swatches', 'Blue');
+				choose('appearance-icon-presets', 'More Icons');
 				choose('appearance-icon-presets', 'beaker');
 			}
 			const shown = { color: shownColor(container), icon: iconButton.getAttribute('aria-label') };
@@ -985,7 +1164,7 @@ suite('SessionWorkspaceEditor', () => {
 			const { instantiationService } = createWidget({ kind: 'group', group }, [], undefined, undefined, undefined, enabled);
 			const provider = disposables.add(instantiationService.invokeFunction(accessor => new SessionGroupEditorAccessibilityHelp().getProvider(accessor)));
 			const content = provider.provideContent();
-			return { inline: content.includes('More Colors'), popup: content.includes('system color picker') };
+			return { inline: content.includes('More Colors opens the color picker'), popup: content.includes('system color picker') };
 		});
 		assert.deepStrictEqual(results, [
 			{ inline: false, popup: true },
@@ -1000,7 +1179,7 @@ suite('SessionWorkspaceEditor', () => {
 		}));
 		const empty = footer();
 		typeName('Draft');
-		container.querySelector<HTMLElement>('.appearance-editor-disclosure')!.click();
+		container.querySelector<HTMLElement>('.appearance-editor-avatar')!.click();
 		const blue = container.querySelector<HTMLElement>('.appearance-swatch[aria-label="Blue"]')!;
 		blue.click();
 		const changed = footer();
@@ -1085,7 +1264,7 @@ suite('SessionWorkspaceEditor', () => {
 			name: isDisabled(input),
 			icon: isDisabled(iconButton),
 			color: isDisabled(colorButton),
-			folderActions: Array.from(container.querySelectorAll('.session-workspace-editor-folder-actions .action-label'), action => isDisabled(action)),
+			folderActions: Array.from(container.querySelectorAll('.session-workspace-editor-folders-table .action-label'), action => isDisabled(action)),
 			addFolder: isDisabled(container.querySelector('.session-workspace-editor-add-folder .action-label')!),
 			// Sorted, as Windows puts Save first
 			buttons: Array.from(container.querySelectorAll<HTMLElement>('.monaco-button'), candidate => `${candidate.textContent}${isDisabled(candidate) ? ' (disabled)' : ''}`).sort(),
@@ -1186,8 +1365,8 @@ suite('SessionWorkspaceEditor', () => {
 		const created = createWidget({ kind: 'new' }, [vscode, docs]);
 		created.addFolder();
 		await created.widget.flush();
-		const action = (container: HTMLElement, label: string) => Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folder-actions .action-label')).find(candidate => candidate.getAttribute('aria-label') === label)!;
-		action(created.container, 'Set as Default').click();
+		const action = (container: HTMLElement, label: string) => Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folders-table .action-label')).find(candidate => candidate.getAttribute('aria-label') === label)!;
+		action(created.container, 'Make Default').click();
 		await created.widget.flush();
 		const nameInput = created.container.querySelector<HTMLInputElement>('.monaco-inputbox input')!;
 		const named = nameInput.value;
@@ -1199,7 +1378,7 @@ suite('SessionWorkspaceEditor', () => {
 		const colorInput = edited.container.querySelector<HTMLInputElement>('.session-workspace-editor-color-input')!;
 		colorInput.value = '#ff0000';
 		colorInput.dispatchEvent(new Event('input'));
-		action(edited.container, 'Set as Default').click();
+		action(edited.container, 'Make Default').click();
 		await edited.save();
 
 		// Picked in the panel, the color is the workspace's, which Save saves
@@ -1464,16 +1643,26 @@ suite('SessionWorkspaceEditor', () => {
 		});
 	});
 
-	test('an existing workspace is no duplicate of itself, but says which other workspace has its folders, between the folders and the buttons', () => {
-		const edited = createWidget({ kind: 'edit', workspace: agents });
+	test('an existing workspace is no duplicate of itself, but shows an informational note next to the folders if another workspace has them', () => {
+		const edited = createWidget({ kind: 'edit', workspace: agents }, [], undefined, undefined, undefined, true);
 		const itself = duplicateNotice(edited.container);
 		edited.setOtherWorkspaces([{ ...agents, uri: URI.file('/user/AgentsWorkspaces/Agents Copy.code-workspace'), name: 'Agents Copy', folders: [docs, vscode] }]);
 		const copied = duplicateNotice(edited.container);
-		// Between the folders and the buttons
-		const [before, after] = Array.from(edited.container.querySelectorAll('.session-workspace-editor-folders-table, .session-workspace-editor-duplicate, .session-workspace-editor-footer'), element => element.className.split(' ')[0]).filter((_, index, all) => all[index - 1] === 'session-workspace-editor-duplicate' || all[index + 1] === 'session-workspace-editor-duplicate');
+		const note = edited.container.querySelector<HTMLElement>('.session-workspace-editor-duplicate')!;
+		const belowAddFolder = note.previousElementSibling === edited.container.querySelector('.session-workspace-editor-add-folder');
+		const infoIcon = note.querySelector('.codicon-info[aria-hidden="true"]')!;
+		const assertIconCenteredOnFirstLine = () => {
+			const icon = infoIcon.getBoundingClientRect();
+			const firstLineCenter = note.getBoundingClientRect().top + parseFloat(mainWindow.getComputedStyle(note).lineHeight) / 2;
+			assert.ok(icon.height > 0 && Math.abs(icon.top + icon.height / 2 - firstLineCenter) < 0.5,
+				`Info icon height ${icon.height}, center ${icon.top + icon.height / 2}, text line center ${firstLineCenter}`);
+		};
+		assertIconCenteredOnFirstLine();
+		note.style.maxWidth = '180px';
+		assertIconCenteredOnFirstLine();
 
-		assert.deepStrictEqual({ itself, copied, placement: { before, after } }, {
-			placement: { before: 'session-workspace-editor-folders-table', after: 'session-workspace-editor-footer' },
+		assert.deepStrictEqual({ itself, copied, belowAddFolder }, {
+			belowAddFolder: true,
 			itself: { notice: undefined, describedBy: [], submit: 'Save' },
 			copied: {
 				notice: 'A workspace with these folders already exists: Agents Copy',
@@ -1935,7 +2124,7 @@ suite('SessionWorkspaceEditor', () => {
 	});
 
 	test('logs each Save of a workspace, a refused one with its reason, and which of its fields it changed, the folders whatever their order', async () => {
-		const folderAction = (container: HTMLElement, label: string) => Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folder-actions .action-label')).find(candidate => candidate.getAttribute('aria-label') === label)!;
+		const folderAction = (container: HTMLElement, label: string) => Array.from(container.querySelectorAll<HTMLElement>('.session-workspace-editor-folders-table .action-label')).find(candidate => candidate.getAttribute('aria-label') === label)!;
 		const refusedThenSaved = async () => {
 			const { container, widget, typeName, save, actions, allowUpdates } = createWidget({ kind: 'edit', workspace: agents, source: 'picker' }, [], undefined, new SessionWorkspaceError('The workspace file is read-only.', 'readOnly'));
 			typeName('Secret Name');
@@ -1957,7 +2146,7 @@ suite('SessionWorkspaceEditor', () => {
 		assert.deepStrictEqual({
 			refusedThenSaved: await refusedThenSaved(),
 			defaultFolderRemoved: await saved(container => folderAction(container, 'Remove Folder').click()),
-			defaultFolderSet: await saved(container => folderAction(container, 'Set as Default').click()),
+			defaultFolderSet: await saved(container => folderAction(container, 'Make Default').click()),
 		}, {
 			refusedThenSaved: [
 				{ action: 'edit', kind: 'workspace', source: 'picker', outcome: 'failed', errorCode: 'readOnly', folderCount: 2, nameChanged: true, iconChanged: false, colorChanged: true, foldersChanged: false, defaultFolderChanged: false },
@@ -2261,13 +2450,18 @@ suite('SessionWorkspaceEditor', () => {
 				await timeout(0);
 				return result();
 			},
-			cancelInlineGroupSave: async () => {
-				const { group, typeName, button, answerSaveConfirm, result } = await open({ kind: 'group', group: release }, true);
+			cancelInlineGroup: async () => {
+				const { group, typeName, button, result } = await open({ kind: 'group', group: release }, true);
 				typeName('Release work');
-				answerSaveConfirm(ConfirmResult.SAVE);
 				const closed = BaseEvent.toPromise(group.onDidCloseEditor);
 				button('Cancel').click();
 				await closed;
+				return result();
+			},
+			dismissInlineWorkspace: async () => {
+				const { group, input, typeName, result } = await open({ kind: 'new' }, true);
+				typeName('Platform');
+				await group.closeEditor(input);
 				return result();
 			},
 			save: async () => {
@@ -2365,7 +2559,8 @@ suite('SessionWorkspaceEditor', () => {
 			cancelNewSaveWithoutFolder: { asked, open: true, name: 'Platform', calls: [], focused: 'Add Folder' },
 			cancelNewGroupDiscard: { asked, open: false, name: undefined, calls: [] },
 			cancelEditGroupKeep: { asked, open: true, name: 'Release work', calls: [] },
-			cancelInlineGroupSave: { asked, open: false, name: undefined, calls: ['renameGroup release Release work'] },
+			cancelInlineGroup: { asked: [], open: false, name: undefined, calls: [] },
+			dismissInlineWorkspace: { asked: [], open: false, name: undefined, calls: [] },
 			save: { asked, open: false, name: undefined, calls: ['update /user/AgentsWorkspaces/Agents.code-workspace {"name":"Platform"}'] },
 			saveWithoutName: { asked, open: true, name: '', calls: [], focused: 'Name' },
 			saveWithoutFolder: { asked, open: true, name: 'Platform', calls: [], focused: 'Add Folder' },

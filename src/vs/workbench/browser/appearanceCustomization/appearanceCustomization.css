@@ -23,8 +23,8 @@
 	color: var(--vscode-menu-foreground);
 	background: transparent;
 	border: none;
-	width: 32px;
-	height: 32px;
+	width: 28px;
+	height: 28px;
 	font: inherit;
 	cursor: pointer;
 
@@ -91,10 +91,26 @@
 	cursor: default;
 }
 
-.appearance-panel.embedded .appearance-presets {
-	display: block;
-	min-width: 0;
-	margin-bottom: 0;
+.appearance-panel.embedded {
+	/* Each preset row is one line of choices; the rows' radio groups name them */
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	row-gap: var(--vscode-spacing-size40);
+	align-items: start;
+
+	> .appearance-presets {
+		display: contents;
+	}
+
+	> .appearance-section {
+		grid-column: 1 / -1;
+	}
+}
+
+/* Keep the form steady when switching between the expanded pickers. */
+.appearance-panel.embedded.picker-expanded {
+	min-block-size: 256px;
+	align-content: start;
 }
 
 .appearance-panel.embedded .appearance-row-choices {
@@ -130,7 +146,7 @@
 
 .appearance-panel.embedded .appearance-icon-presets .appearance-row-choices {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 32px;
+	grid-template-columns: minmax(0, 1fr) 28px;
 	row-gap: var(--vscode-spacing-size80);
 	align-items: center;
 }
@@ -168,14 +184,6 @@
 	grid-column: 1 / -1;
 	grid-row: 3;
 	margin: 0;
-}
-
-.appearance-panel.embedded > .appearance-icon-presets {
-	margin-top: var(--vscode-spacing-size160);
-}
-
-.appearance-editor-fields .appearance-panel.embedded > .appearance-icon-presets {
-	margin-top: var(--vscode-spacing-size120);
 }
 
 .appearance-editor-choices {
@@ -233,6 +241,110 @@
 	}
 }
 
+/* The name as the item's title, after its icon as an avatar */
+.appearance-editor-name.title {
+	display: flex;
+	gap: var(--vscode-spacing-size80);
+
+	> .monaco-inputbox.appearance-editor-name-field {
+		flex: 1;
+		min-width: 0;
+		border-radius: var(--vscode-cornerRadius-small);
+		font-size: var(--vscode-fontSize-heading2);
+		font-weight: var(--vscode-fontWeight-semiBold);
+
+		> .ibwrapper {
+			display: flex;
+			align-self: stretch;
+			border-radius: inherit;
+		}
+
+		.input {
+			height: auto;
+			font-weight: inherit;
+		}
+
+		&:has(> .appearance-editor-rename):not(.synthetic-focus) .input {
+			padding-inline-end: var(--vscode-spacing-size240);
+		}
+
+		&:hover:not(.synthetic-focus) {
+			background-color: var(--vscode-toolbar-hoverBackground);
+		}
+
+		> .appearance-editor-rename {
+			position: absolute;
+			top: 50%;
+			right: var(--vscode-spacing-size60);
+			transform: translateY(-50%);
+			color: var(--vscode-descriptionForeground);
+			cursor: text;
+		}
+
+		&.synthetic-focus > .appearance-editor-rename {
+			display: none;
+		}
+	}
+}
+
+.appearance-editor-avatar {
+	box-sizing: border-box;
+	width: var(--vscode-spacing-size320);
+	min-height: var(--vscode-spacing-size320);
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	/* Tinted with its color, or the hover background without one */
+	background: color-mix(in srgb, var(--appearance-editor-avatar-color, transparent) 18%, var(--vscode-toolbar-hoverBackground));
+	border: var(--vscode-strokeThickness) solid transparent;
+	border-radius: var(--vscode-cornerRadius-medium);
+	cursor: pointer;
+
+	&:hover:not(:disabled),
+	&[aria-expanded='true'] {
+		background: color-mix(in srgb, var(--appearance-editor-avatar-color, transparent) 30%, var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)));
+	}
+
+	&:focus-visible {
+		outline: var(--vscode-strokeThickness) solid var(--vscode-focusBorder);
+		outline-offset: var(--vscode-strokeThickness);
+	}
+
+	&:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+}
+
+/* A colored avatar is a faint tint of its own color, a little stronger when hovered or open, under an opaque icon */
+.monaco-workbench:not(.hc-black, .hc-light) .appearance-editor-avatar.has-color {
+	background: color-mix(in srgb, var(--appearance-editor-avatar-color) 12%, transparent);
+
+	&:hover:not(:disabled),
+	&[aria-expanded='true'] {
+		background: color-mix(in srgb, var(--appearance-editor-avatar-color) 16%, transparent);
+	}
+}
+
+.monaco-workbench:is(.hc-black, .hc-light) .appearance-editor-name.title > .monaco-inputbox.appearance-editor-name-field:hover {
+	background-color: transparent;
+}
+
+.monaco-workbench:is(.hc-black, .hc-light) .appearance-editor-avatar {
+	background: transparent;
+	border-color: var(--vscode-contrastBorder);
+
+	&:hover:not(:disabled, :focus-visible) {
+		outline: var(--vscode-strokeThickness) dashed var(--vscode-contrastActiveBorder);
+		outline-offset: calc(-1 * var(--vscode-strokeThickness));
+	}
+}
+
+.monaco-workbench:is(.hc-black, .hc-light) .appearance-editor-name.title > .monaco-inputbox.appearance-editor-name-field:hover:not(.synthetic-focus) {
+	outline: var(--vscode-strokeThickness) dashed var(--vscode-contrastActiveBorder);
+	outline-offset: calc(-1 * var(--vscode-strokeThickness));
+}
+
 .monaco-workbench:is(.hc-black, .hc-light) .monaco-inputbox.appearance-editor-name-field > .appearance-editor-disclosure:hover:not(:focus-visible, .disabled) {
 	outline: var(--vscode-strokeThickness) dashed var(--vscode-contrastActiveBorder);
 	outline-offset: calc(-1 * var(--vscode-strokeThickness));
@@ -284,7 +396,7 @@
 }
 
 .appearance-panel.appearance-combined-panel > .appearance-color-section {
-	padding: var(--vscode-spacing-size80) 0 0;
+	padding: var(--vscode-spacing-size40) 0;
 }
 
 /* More shows its section as open in high contrast, where the section has no fill to set it apart */

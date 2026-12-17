@@ -1901,14 +1901,15 @@ export class SessionsList extends Disposable implements ISessionsList {
 			this.focusedChatCanMoveDownContext.reset();
 		}));
 
-		// Double-click editing of groups remains a legacy-mode behavior.
+		// Double-click editing of workspaces and groups remains a legacy-mode behavior; with appearance customization,
+		// their editors open only from their explicit menu entries.
 		this._register(this.tree.onMouseDblClick(({ element, browserEvent }) => {
-			if (!element || DOM.isHTMLElement(browserEvent.target) && browserEvent.target.closest('.monaco-toolbar, .monaco-action-bar, input')) {
+			if (!element || this.appearanceCustomizationEnabled || DOM.isHTMLElement(browserEvent.target) && browserEvent.target.closest('.monaco-toolbar, .monaco-action-bar, input')) {
 				return;
 			}
 			if (isSessionSection(element) && element.workspace?.known && this.canOpenWorkspaceEditor()) {
 				this.commandService.executeCommand(EDIT_SESSION_WORKSPACE_COMMAND_ID, element.workspace.uri, 'sessionsList' satisfies SessionWorkspaceActionSource);
-			} else if (isSessionGroupItem(element) && !element.comparison && !this.appearanceCustomizationEnabled) {
+			} else if (isSessionGroupItem(element) && !element.comparison) {
 				if (this.canOpenWorkspaceEditor()) {
 					this.commandService.executeCommand(EDIT_SESSION_GROUP_COMMAND_ID, element.group.id, 'sessionsList' satisfies SessionWorkspaceActionSource);
 				}

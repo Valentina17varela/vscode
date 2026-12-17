@@ -104,6 +104,11 @@ suite('AppearanceCustomization', () => {
 			focusOnColorPreset: dom.getActiveElement()?.classList.contains('appearance-swatch') ?? false,
 		};
 		host.querySelector<HTMLElement>('.appearance-swatch[aria-label="Red"]')!.click();
+		// The editor opens on the full icon grid; More collapses it back to the presets and their Default
+		const iconMore = host.querySelector<HTMLElement>('.appearance-icon-presets .appearance-more')!;
+		if (iconMore.getAttribute('aria-expanded') === 'true') {
+			iconMore.click();
+		}
 		resetIcon.focus();
 		movingFocus(() => press(resetIcon, 'Enter', 13));
 		const afterIconReset = {
@@ -124,7 +129,8 @@ suite('AppearanceCustomization', () => {
 		const resetLabels = resetActions.map(button => button.textContent);
 		resetActions.find(button => button.textContent === 'Reset to Default')!.click();
 		const save = () => Array.from(host.querySelectorAll<HTMLElement>('.appearance-editor-footer .monaco-button')).find(button => button.textContent === 'Save')!;
-		save().click();
+		press(name, 'Enter', 13, { metaKey: isMacintosh, ctrlKey: !isMacintosh, isComposing: true });
+		press(name, 'Enter', 13, { metaKey: isMacintosh, ctrlKey: !isMacintosh });
 		await timeout(0);
 		const afterFailure = { name: name.value, open: !!editor.input, errors: [...errors] };
 		save().click();
@@ -349,11 +355,13 @@ suite('AppearanceCustomization', () => {
 		assert.deepStrictEqual({ focused: dom.getActiveElement() === iconMore, expanded: iconMore.getAttribute('aria-expanded') }, { focused: true, expanded: 'false' });
 	});
 
-	test('opening the other section restores icon presets and never shows both editors', () => {
+	test('switching expanded pickers keeps their height and only shows one editor', () => {
 		const { mount, query, queryAll, patches } = setup();
 		mount();
 		const moreIcons = query('.appearance-icon-presets .appearance-more')!;
 		const moreColors = query('.appearance-swatches .appearance-more')!;
+		const panel = query('.appearance-combined-panel')!;
+		const height = () => panel.getBoundingClientRect().height;
 		const visible = (selector: string) => query<HTMLElement>(selector)!.checkVisibility();
 		const state = () => ({
 			presets: visible('.appearance-icon-presets .appearance-preset-group'),
@@ -361,13 +369,17 @@ suite('AppearanceCustomization', () => {
 			color: !!query('.appearance-color-editor')?.checkVisibility(),
 			expanded: [moreColors, moreIcons].map(button => button.ariaExpanded),
 		});
+		const collapsedHeight = height();
 		const initial = state();
 		click(moreIcons, true);
+		const expandedHeight = height();
 		const icons = state();
 		const catalog = queryAll('[role="option"]').map(option => option.ariaLabel);
 		click(moreColors, true);
+		const colorHeight = height();
 		const colors = state();
 		click(moreIcons, true);
+		const reopenedHeight = height();
 		const reopened = state();
 		click(moreIcons, true);
 		assert.deepStrictEqual({ initial, icons, colors, reopened, collapsed: state(), unique: new Set(catalog).size === catalog.length, patches }, {
@@ -378,6 +390,8 @@ suite('AppearanceCustomization', () => {
 			collapsed: { presets: true, search: false, color: false, expanded: ['false', 'false'] },
 			unique: true, patches: [],
 		});
+		assert.ok(expandedHeight > collapsedHeight);
+		assert.deepStrictEqual([colorHeight, reopenedHeight, height()], [expandedHeight, expandedHeight, collapsedHeight]);
 	});
 
 	test('a clicked swatch takes focus, so Enter repeats it rather than the previous swatch', () => {
@@ -603,7 +617,7 @@ suite('AppearanceCustomization', () => {
 			targets: presets.map(rect => [rect.width, rect.height]),
 			gridGap: icons[firstRow.length].top - icons[0].bottom,
 			edgeGutters: [icons[0].left - gridBox.left, icons[0].top - gridBox.top, gridBox.right - firstRow.at(-1)!.right].every(gap => gap >= 2),
-		}, { presetGaps: true, targets: Array.from({ length: 10 }, () => [32, 32]), gridGap: 4, edgeGutters: true });
+		}, { presetGaps: true, targets: Array.from({ length: 11 }, () => [28, 28]), gridGap: 4, edgeGutters: true });
 	});
 
 	test('icon presets fill available width without wrapping or leaving hidden keyboard stops', () => {
@@ -625,14 +639,14 @@ suite('AppearanceCustomization', () => {
 		const narrow = resize(324);
 		const preserved = { selected: picked.ariaLabel, hidden: picked.hidden, tabIndex: picked.tabIndex, focusOnVisible: dom.getActiveElement() === cells().at(-1), patches: [...patches] };
 		assert.deepStrictEqual({ wide, narrow, preserved, wider: resize(600) }, {
-			wide: { count: 12, oneRow: true, clearOfMore: true },
-			narrow: { count: 8, oneRow: true, clearOfMore: true },
-			preserved: { selected: 'tools', hidden: true, tabIndex: -1, focusOnVisible: true, patches: [{ icon: 'tools' }] },
-			wider: { count: 15, oneRow: true, clearOfMore: true },
+			wide: { count: 14, oneRow: true, clearOfMore: true },
+			narrow: { count: 9, oneRow: true, clearOfMore: true },
+			preserved: { selected: 'code', hidden: true, tabIndex: -1, focusOnVisible: true, patches: [{ icon: 'code' }] },
+			wider: { count: 17, oneRow: true, clearOfMore: true },
 		});
 	});
 
-	test('selection markers stay flush with the target bottom and clear the centered glyph', () => {
+	test('a chosen color and icon keep their bottom marker, and glyphs stay centered', () => {
 		const { mount, expand, host, query, queryAll } = setup({ appearance: { icon: 'rocket', color: 'terminal.ansiRed' } });
 		host.style.setProperty('--vscode-foreground', 'rgb(255, 255, 255)');
 		mount();
@@ -647,14 +661,15 @@ suite('AppearanceCustomization', () => {
 		};
 		const presetsCentered = geometry(queryAll('.appearance-preset-group .appearance-choice'));
 		const presetMarker = marker(query('.appearance-swatch[aria-checked="true"]')!);
+		const iconPresetMarker = marker(query('.appearance-icon-preset[aria-checked="true"]')!);
 		expand('icon');
 		const iconsCentered = geometry(queryAll('.icon-container'));
 		const iconMarker = marker(query('.icon-container.current')!);
 		type(query<HTMLInputElement>('.icon-select-input-container input')!, '🚀');
 		const emojiCentered = geometry(queryAll('.icon-container'));
 		const selected = ['12px', '3px', '0px', 'rgb(255, 255, 255)', 'none'];
-		assert.deepStrictEqual({ presetsCentered, presetMarker, iconsCentered, iconMarker, emojiCentered }, {
-			presetsCentered: true, presetMarker: selected, iconsCentered: true, iconMarker: selected, emojiCentered: true,
+		assert.deepStrictEqual({ presetsCentered, presetMarker, iconPresetMarker, iconsCentered, iconMarker, emojiCentered }, {
+			presetsCentered: true, presetMarker: selected, iconPresetMarker: selected, iconsCentered: true, iconMarker: selected, emojiCentered: true,
 		});
 	});
 

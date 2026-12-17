@@ -65,6 +65,7 @@ export interface IEmbeddedAppearance extends IDisposable {
 	handleAccessibilityKey(event: KeyboardEvent): void;
 	/** Focuses the presets of {@link property}. */
 	focus(property: AppearanceCustomizationProperty): void;
+	expandIcons(): void;
 	layout(): void;
 }
 
@@ -150,6 +151,10 @@ class EmbeddedAppearance extends Disposable implements IEmbeddedAppearance {
 
 	focus(property: AppearanceCustomizationProperty): void {
 		this.panel.focusRow(property);
+	}
+
+	expandIcons(): void {
+		this.panel.expandIcons();
 	}
 
 	layout(): void {

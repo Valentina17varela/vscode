@@ -155,7 +155,10 @@ export class AppearanceEditor extends EditorPane {
 			nameAriaLabel: helpKeybinding ? localize('appearanceEditor.nameAriaWithHelp', "{0}, use {1} for accessibility help", input.options.nameAriaLabel, helpKeybinding) : input.options.nameAriaLabel,
 			defaultIcon: input.options.defaultIcon,
 			submitLabel: localize('appearanceEditor.save', "Save"),
+			keyboardScope: this.container,
 			formAccessibility: true,
+			// The same avatar and title as the Workspace editor, with the choices open
+			titleStyle: true,
 			appearance: {
 				...input.options.appearance,
 				apply: patch => change(patch),

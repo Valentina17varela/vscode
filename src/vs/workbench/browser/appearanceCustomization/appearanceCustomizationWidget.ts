@@ -62,9 +62,11 @@ KeybindingsRegistry.registerKeybindingRule({
 	weight: KeybindingWeight.WorkbenchContrib + 20,
 });
 
-/** Size of an icon option and of a preset. */
+/** Size of an icon option in the icon grid. */
 const iconSize = 32;
 const iconGap = 4;
+/** Size of a preset, which is smaller so that the rows of presets take little height where they are embedded. */
+const presetSize = 28;
 
 /** Icons offered as presets in the combined panel; More Icons searches all of them. */
 const presetIcons: readonly ThemeIcon[] = [Codicon.githubAlt, Codicon.lightbulb, Codicon.bell, Codicon.beaker, Codicon.book, Codicon.symbolMethod, Codicon.heart, Codicon.globe, Codicon.rocket, Codicon.star, Codicon.flame, Codicon.tools, Codicon.terminal, Codicon.code, Codicon.briefcase, Codicon.cloud, Codicon.bug];
@@ -842,10 +844,16 @@ export class AppearanceCombinedPanel extends Disposable {
 		this.onDidChangeHeight();
 	}
 
+	expandIcons(): void {
+		this.setExpanded('icon');
+		this.layout();
+	}
+
 	private setExpanded(property: AppearanceCustomizationProperty | undefined): void {
 		const active = dom.getActiveElement();
 		const restoreFocus = active === this.iconMore || property !== 'icon' && !!active && this.iconSection.contains(active);
 		this.expanded = property;
+		this.domNode.classList.toggle('picker-expanded', property !== undefined);
 		if (property === 'color' && this.colorSection && !this.editor) {
 			this.editor = this._register(new AppearanceColorEditor(this.colorSection, this.model, this.services, () => this.colorRow.focus()));
 			this.editor.update();
@@ -925,7 +933,7 @@ export class AppearanceCombinedPanel extends Disposable {
 
 	get preferredWidth(): number {
 		const columns = Math.max(this.model.options.palette.length, compactIconCount) + 1;
-		return columns * (iconSize + iconGap);
+		return columns * (presetSize + iconGap);
 	}
 
 	/** While disabled, for example while the host saves, the choices can be neither focused nor used. */
@@ -937,7 +945,7 @@ export class AppearanceCombinedPanel extends Disposable {
 	layout(): void {
 		const width = this.iconRow.group.clientWidth;
 		if (width) {
-			this.iconRow.setVisibleCount(Math.max(1, Math.floor((width + iconGap) / (iconSize + iconGap))));
+			this.iconRow.setVisibleCount(Math.max(1, Math.floor((width + iconGap) / (presetSize + iconGap))));
 		}
 		if (this.expanded === 'color') {
 			this.editor?.layout();
